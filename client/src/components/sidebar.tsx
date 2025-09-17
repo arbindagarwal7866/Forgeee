@@ -25,8 +25,8 @@ export function Sidebar() {
           
           return (
             <Link key={item.name} href={item.href}>
-              <a
-                className={`flex items-center px-3 py-2 rounded transition-colors ${
+              <div
+                className={`flex items-center px-3 py-2 rounded transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -35,7 +35,7 @@ export function Sidebar() {
               >
                 <Icon className="mr-3 h-4 w-4" />
                 {item.name}
-              </a>
+              </div>
             </Link>
           );
         })}

@@ -2,7 +2,23 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { storage } from "./storage";
+import { aiService } from "./ai-service";
 import { insertTrafficEventSchema, insertVehicleSchema, insertSimulationMetricsSchema } from "@shared/schema";
+import multer from "multer";
+import fs from "fs";
+
+// Configure multer for video uploads
+const upload = multer({ 
+  dest: 'uploads/',
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB limit
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('video/') || file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only video and image files allowed'));
+    }
+  }
+});
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -153,30 +169,272 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(400).json({ error: "Invalid metrics data" });
     }
   });
-
-  // YOLO detection endpoint (stubbed)
-  app.post("/api/yolo/detect", async (req, res) => {
+  
+  // AI-powered traffic analysis endpoint
+  app.post("/api/ai/analyze", async (req, res) => {
     try {
-      // In a real implementation, this would process video frames with YOLO
+      const { junctionId } = req.body;
+      const junction = await storage.getJunction(junctionId);
+      const vehicles = await storage.getVehiclesByJunction(junctionId);
+      
+      if (!junction) {
+        return res.status(404).json({ error: "Junction not found" });
+      }
+      
+      const analysis = await aiService.analyzeTrafficConditions(junction, vehicles);
+      res.json(analysis);
+    } catch (error) {
+      console.error("AI analysis failed:", error);
+      res.status(500).json({ error: "AI analysis failed" });
+    }
+  });
+  
+  // AI traffic prediction endpoint
+  app.get("/api/ai/predict", async (req, res) => {
+    try {
+      const junctions = await storage.getJunctions();
+      const events = await storage.getTrafficEvents(10);
+      
+      const prediction = await aiService.generateTrafficPrediction(junctions, events);
+      res.json(prediction);
+    } catch (error) {
+      console.error("Traffic prediction failed:", error);
+      res.status(500).json({ error: "Traffic prediction failed" });
+    }
+  });
+  
+  // AI optimization insights
+  app.get("/api/ai/insights", async (req, res) => {
+    try {
+      const junctions = await storage.getJunctions();
+      const events = await storage.getTrafficEvents(20);
+      
+      const systemMetrics = {
+        totalJunctions: junctions.length,
+        averageWaitTime: junctions.reduce((sum, j) => sum + (j.avgWaitTime || 0), 0) / junctions.length,
+        totalThroughput: junctions.reduce((sum, j) => sum + (j.throughput || 0), 0),
+        emergencyEvents: events.filter(e => e.eventType === "emergency_detected").length,
+        recentEvents: events.slice(0, 5)
+      };
+      
+      const insights = await aiService.generateOptimizationInsights(systemMetrics);
+      res.json(insights);
+    } catch (error) {
+      console.error("Optimization insights failed:", error);
+      res.status(500).json({ error: "Insights generation failed" });
+    }
+  });
+  
+  // Demo video upload for traffic analysis
+  app.post("/api/demo/upload", upload.single('video'), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+      
       const { junctionId } = req.body;
       
-      // Simulate vehicle detection
+      // Simulate video processing with AI analysis
+      const analysisResults = {
+        fileName: req.file.filename,
+        originalName: req.file.originalname,
+        processingStatus: "completed",
+        detectedVehicles: {
+          cars: Math.floor(Math.random() * 15) + 5,
+          trucks: Math.floor(Math.random() * 5) + 1,
+          buses: Math.floor(Math.random() * 3) + 1,
+          motorcycles: Math.floor(Math.random() * 8) + 2,
+          emergency: Math.random() < 0.3 ? 1 : 0
+        },
+        trafficFlow: {
+          avgSpeed: 25 + Math.random() * 15,
+          congestionLevel: ["low", "moderate", "high"][Math.floor(Math.random() * 3)],
+          peakTimes: ["08:00-09:00", "17:00-18:00"]
+        },
+        aiInsights: [
+          "Heavy traffic detected during morning rush",
+          "Optimal signal timing: 45 seconds",
+          "Emergency vehicle priority detected"
+        ]
+      };
+      
+      // Trigger YOLO detection for this junction
+      if (junctionId) {
+        await fetch(`http://localhost:5000/api/yolo/detect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ 
+            junctionId, 
+            simulateEmergency: analysisResults.detectedVehicles.emergency > 0 
+          })
+        });
+      }
+      
+      res.json(analysisResults);
+    } catch (error) {
+      console.error("Video upload processing failed:", error);
+      res.status(500).json({ error: "Video processing failed" });
+    }
+  });
+  
+  // RL Agent simulation endpoint
+  app.post("/api/rl/optimize", async (req, res) => {
+    try {
+      const { junctionId } = req.body;
+      const junction = await storage.getJunction(junctionId);
+      const vehicles = await storage.getVehiclesByJunction(junctionId);
+      
+      if (!junction) {
+        return res.status(404).json({ error: "Junction not found" });
+      }
+      
+      // Simulate RL agent optimization
+      const currentReward = Math.random() * 2 - 1; // -1 to 1
+      const newPhaseTime = Math.max(15, Math.min(90, 
+        (junction.phaseTimeRemaining || 30) + (currentReward > 0 ? 5 : -5)
+      ));
+      
+      const rlResults = {
+        agentId: `rl_agent_${junctionId}`,
+        currentReward: currentReward,
+        newSignalTiming: newPhaseTime,
+        learningRate: 0.001,
+        episodes: 15000 + Math.floor(Math.random() * 1000),
+        expectedImprovement: Math.abs(currentReward) * 10,
+        confidence: 0.85 + Math.random() * 0.1
+      };
+      
+      // Update junction with RL optimization
+      await storage.updateJunction(junctionId, {
+        phaseTimeRemaining: newPhaseTime
+      });
+      
+      // Update simulation metrics
+      await storage.updateSimulationMetrics({
+        junctionId,
+        avgSpeed: 20 + Math.random() * 20,
+        throughput: 400 + Math.floor(Math.random() * 400),
+        queueLength: Math.max(0, (junction.queueLength || 5) + currentReward * 2),
+        rewardScore: currentReward,
+        learningRate: 0.001,
+        episodes: rlResults.episodes
+      });
+      
+      res.json(rlResults);
+    } catch (error) {
+      console.error("RL optimization failed:", error);
+      res.status(500).json({ error: "RL optimization failed" });
+    }
+  });
+  
+  // SUMO simulation integration
+  app.post("/api/sumo/simulate", async (req, res) => {
+    try {
+      const { scenario, duration } = req.body;
+      
+      // Simulate SUMO traffic simulation results
+      const sumoResults = {
+        simulationId: `sumo_sim_${Date.now()}`,
+        scenario: scenario || "urban_intersection",
+        duration: duration || 3600, // 1 hour
+        results: {
+          totalVehicles: Math.floor(Math.random() * 1000) + 500,
+          averageSpeed: 25 + Math.random() * 15,
+          totalTravelTime: Math.floor(Math.random() * 10000) + 5000,
+          averageWaitTime: Math.random() * 5 + 1,
+          throughput: Math.floor(Math.random() * 800) + 400,
+          co2Emissions: Math.random() * 100 + 50,
+          fuelConsumption: Math.random() * 50 + 25
+        },
+        optimization: {
+          recommendedSignalTiming: Math.floor(Math.random() * 30) + 30,
+          predictedImprovement: Math.random() * 15 + 5,
+          bottleneckJunctions: ["Junction 3", "Junction 7"]
+        }
+      };
+      
+      res.json(sumoResults);
+    } catch (error) {
+      console.error("SUMO simulation failed:", error);
+      res.status(500).json({ error: "SUMO simulation failed" });
+    }
+  });
+
+  // Enhanced YOLO detection with AI analysis
+  app.post("/api/yolo/detect", async (req, res) => {
+    try {
+      const { junctionId, simulateEmergency } = req.body;
+      
+      // Enhanced vehicle detection simulation
       const vehicleTypes = ["car", "truck", "bus", "motorcycle"];
       const directions = ["north", "south", "east", "west"];
       const detectedVehicles = [];
       
-      for (let i = 0; i < Math.floor(Math.random() * 10) + 5; i++) {
+      // Simulate realistic traffic patterns
+      const baseVehicleCount = Math.floor(Math.random() * 12) + 3;
+      const hasEmergencyVehicle = simulateEmergency || Math.random() < 0.15;
+      
+      for (let i = 0; i < baseVehicleCount; i++) {
+        const vehicleType = vehicleTypes[Math.floor(Math.random() * vehicleTypes.length)];
         const vehicle = await storage.createVehicle({
           junctionId,
-          type: vehicleTypes[Math.floor(Math.random() * vehicleTypes.length)],
+          type: vehicleType,
           direction: directions[Math.floor(Math.random() * directions.length)],
-          speed: Math.random() * 60 + 10,
+          speed: Math.random() * 60 + 15,
         });
         detectedVehicles.push(vehicle);
       }
-
-      res.json({ detected: detectedVehicles.length, vehicles: detectedVehicles });
+      
+      // Add emergency vehicle if triggered
+      if (hasEmergencyVehicle) {
+        const emergencyTypes = ["emergency"];
+        const emergencyVehicle = await storage.createVehicle({
+          junctionId,
+          type: "emergency",
+          direction: directions[Math.floor(Math.random() * directions.length)],
+          speed: Math.random() * 30 + 40,
+        });
+        detectedVehicles.push(emergencyVehicle);
+        
+        // Trigger emergency mode
+        await storage.updateJunction(junctionId, {
+          emergencyMode: true,
+          status: "emergency",
+          signalPhase: "emergency_preemption"
+        });
+        
+        await storage.createTrafficEvent({
+          junctionId,
+          eventType: "emergency_detected",
+          description: "Emergency vehicle detected by AI-YOLO system",
+          severity: "emergency",
+          acknowledged: false,
+        });
+      }
+      
+      // AI analysis of detection
+      const junction = await storage.getJunction(junctionId);
+      if (junction) {
+        const analysis = await aiService.analyzeTrafficConditions(junction, detectedVehicles);
+        
+        // Update junction with AI insights
+        await storage.updateJunction(junctionId, {
+          status: analysis.congestionLevel === "critical" ? "heavy" : 
+                  analysis.congestionLevel === "high" ? "moderate" : "normal",
+          phaseTimeRemaining: analysis.optimizedSignalTiming
+        });
+        
+        res.json({ 
+          detected: detectedVehicles.length, 
+          vehicles: detectedVehicles,
+          aiAnalysis: analysis,
+          emergencyDetected: hasEmergencyVehicle
+        });
+      } else {
+        res.json({ detected: detectedVehicles.length, vehicles: detectedVehicles });
+      }
     } catch (error) {
+      console.error("Enhanced YOLO detection failed:", error);
       res.status(500).json({ error: "YOLO detection failed" });
     }
   });
